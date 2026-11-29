@@ -7,7 +7,7 @@ import { HANDLE_RE } from "@/lib/params";
 import { NextResponse } from "next/server";
 
 const ID_RE = /^[A-Za-z0-9_.'-]{1,200}$/;
-const STATES = new Set(["checking", "verdict", "rejected", "review"]);
+const STATES = new Set(["checking", "verdict", "rejected", "review", "awaiting_merge"]);
 
 /**
  * The merger (backlog.yml, trusted: it never runs pull request code) posts the open pull requests here every 15 minutes:

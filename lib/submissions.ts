@@ -18,7 +18,7 @@ const CHECK_MINUTES = 2;
 
 export type PublishedPr = { pr: number; id: string; by: string; since: string; st?: string; reason?: string };
 export type PrList = { at: string; queue: { running: number; queued: number | null; perHour?: number | null }; prs: PublishedPr[] };
-export type SubmissionState = "sent" | "queued" | "checking" | "verdict" | "review" | "accepted" | "rejected" | "checked" | "fault";
+export type SubmissionState = "sent" | "awaiting_merge" | "queued" | "checking" | "verdict" | "review" | "accepted" | "rejected" | "checked" | "fault";
 export type Submission = {
   state: SubmissionState;
   id: string;
@@ -71,7 +71,7 @@ export function openStates(list: PrList): Map<number, Submission & { by: string 
   for (const p of list.prs) {
     const base = { id: p.id, pr: p.pr, url: prUrl(p.pr), at: p.since, by: p.by };
     if (p.st === "rejected") out.set(p.pr, { ...base, state: "rejected", ...(p.reason ? { reason: p.reason } : {}) });
-    else if (p.st === "checking" || p.st === "verdict" || p.st === "review") out.set(p.pr, { ...base, state: p.st });
+    else if (p.st === "awaiting_merge" || p.st === "checking" || p.st === "verdict" || p.st === "review") out.set(p.pr, { ...base, state: p.st });
     else if (place.has(p.pr)) {
       const ahead = place.get(p.pr)!;
       out.set(p.pr, { ...base, state: "queued", ahead, waitMin: Math.max(CHECK_MINUTES, Math.round((ahead + 1) / rate)) });
@@ -113,6 +113,7 @@ export async function submissionsOf(handle: string, profile: Profile | null, lim
 
 export const STATE_TEXT: Record<SubmissionState, string> = {
   sent: "Sent from the desk: no open pull request for it in the checker's latest list (refreshed every 15 minutes)",
+  awaiting_merge: "GitHub has yet to prepare a test merge for Lean. Check the pull request for merge conflicts",
   queued: "Queued: waiting for a GitHub runner to check it",
   checking: "Being checked by Lean now",
   verdict: "Checked: waiting for the merger to write its verdict (merge or rejection), oldest pull requests first",

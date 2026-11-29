@@ -199,7 +199,7 @@ publish_pending() {  # the open pull requests, by problem id (their title), to t
   local CUT REJ PID; CUT=$(iso $(( $(date -u +%s) - 43200 )))
   PID='def pid: .title | sub("^(proof|disproof|statement|reduction|reduce|step|formalize|Proof)\\s*:\\s*"; "") | gsub("^\\s+|\\s+$"; "");'
   gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
-    --jq '.[] | {number, title, created_at, by: .user.login, review: any(.labels[]?; .name == "needs-human-review")}' > open_all.jsonl 2>/dev/null || return 0
+    --jq '.[] | {number, title, created_at, by: .user.login, awaitingMerge: (has("merge_commit_sha") and .merge_commit_sha == null), review: any(.labels[]?; .name == "needs-human-review")}' > open_all.jsonl 2>/dev/null || return 0
   REJ=$(sort -un "$ROOT/rejected.txt" 2>/dev/null | jq -cs '.'); [ -n "$REJ" ] || REJ='[]'
   jq -c --arg cut "$CUT" --argjson rej "$REJ" "$PID"' select(.created_at > $cut and ((.number as $n | $rej | index($n)) | not)) | {id: pid, pr: .number, since: .created_at}' \
     open_all.jsonl 2>/dev/null | jq -s '.' > open_prs.json || return 0
@@ -212,7 +212,8 @@ publish_pending() {  # the open pull requests, by problem id (their title), to t
     .number as $n | {pr: $n, id: pid, by: .by, since: .created_at} +
     (if ($chk[0] | index($n)) then {st: "checking"} elif ($ver[0] | index($n)) then {st: "verdict"}
      elif ($rej | index($n)) then {st: "rejected"} + (if $why[0][$n | tostring] then {reason: $why[0][$n | tostring]} else {} end)
-     elif .review then {st: "review"} else {} end)' open_all.jsonl 2>/dev/null | jq -s '.' > open_states.json 2>/dev/null || echo '[]' > open_states.json
+     elif .review then {st: "review"}
+     elif .awaitingMerge then {st: "awaiting_merge"} else {} end)' open_all.jsonl 2>/dev/null | jq -s '.' > open_states.json 2>/dev/null || echo '[]' > open_states.json
   QUEUED=$(gh api "repos/$REPO/actions/workflows/check-proof.yml/runs?status=queued&per_page=1" --jq '.total_count' 2>/dev/null)
   [[ "$QUEUED" =~ ^[0-9]+$ ]] || QUEUED=null
   RUNNING=$(awk 'END { print NR }' prev_inprog.tsv 2>/dev/null); [[ "$RUNNING" =~ ^[0-9]+$ ]] || RUNNING=0
