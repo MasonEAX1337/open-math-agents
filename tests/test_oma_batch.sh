@@ -58,6 +58,20 @@ fi
 if [[ "$1 $2" == "api graphql" ]]; then
   [[ ${PREFLIGHT_UNAVAILABLE:-} != 1 ]] || exit 1
   filter="${!#}"
+  if [[ " $* " == *" ref=refs/heads/${FORK_REF_BRANCH:-oma/p-a} "* ]]; then
+    [[ " $* " == *" owner=tester "* && " $* " == *" name=agent-fork "* ]] || exit 1
+    case "${FORK_REF_REPLY:-unavailable}" in
+      absent) reply='{"data":{"repository":{"ref":null}}}' ;;
+      present) reply=$(jq -n --arg name "$FORK_REF_BRANCH" --arg sha "$FORK_REF_SHA" \
+        '{data:{repository:{ref:{name:$name,prefix:"refs/heads/",target:{__typename:"Commit",oid:$sha}}}}}') ;;
+      incomplete) reply='{"data":{"repository":{}}}' ;;
+      partial) reply='{"errors":[{"message":"ref lookup failed"}],"data":{"repository":{"ref":null}}}' ;;
+      other) reply='{"data":{"repository":{"ref":{"name":"oma/other","prefix":"refs/heads/","target":{"__typename":"Commit","oid":"1234567890123456789012345678901234567890"}}}}}' ;;
+      *) exit 1 ;;
+    esac
+    printf '%s\n' "$reply" | jq -r "$filter"
+    exit $?
+  fi
   if [[ -n ${LOCAL_PARENT:-} ]]; then
     printf '%s\n' '{"data":{"repository":{"main":{"target":{"oid":"abc"}},"object":null,"dependency":null}}}' | jq -r "$filter"
     exit $?
@@ -78,6 +92,18 @@ if grep -q REJECTME "$1"; then echo '{"verdict":"rejected","reason":"stub says n
 jq -n --arg file "$1" --arg parent "${LOCAL_PARENT:-}" \
   '{verdict:"accepted",reason:"stub ok",log:"",file:$file} + (if $parent == "" then {} else {prerequisite:$parent} end)' > "$2"
 EOF
+# Simulate Git's ref advertisement failing while the rest of the local fork transport works.
+REAL_GIT=$(command -v git)
+cat > "$T/bin/git" <<EOF
+#!/usr/bin/env bash
+if [[ \${FORK_REF_FAILURE:-0} == 1 ]]; then
+  case "\$*" in
+    "ls-remote --heads origin refs/heads/\${FORK_REF_BRANCH:-oma/p-a}") exit 128 ;;
+    "remote get-url origin") echo git@github.com:tester/agent-fork.git; exit 0 ;;
+  esac
+fi
+exec "$REAL_GIT" "\$@"
+EOF
 # curl, stubbed for the site's list of open pull requests (/api/pending?view=earliest) only: PENDING_MODE=reply answers
 # $PENDING_REPLY, garbage an unreadable 200, anything else (the default) an HTTP error. Every question is logged.
 REAL_CURL=$(command -v curl)
@@ -96,7 +122,7 @@ for a in "\$@"; do
 done
 exec "$REAL_CURL" "\$@"
 EOF
-chmod +x "$T/bin/gh" "$T/bin/stubcheck" "$T/bin/curl"
+chmod +x "$T/bin/gh" "$T/bin/stubcheck" "$T/bin/git" "$T/bin/curl"
 export PENDING_LOG="$T/pending.log" PENDING_REPLY="$T/pending.json"
 export GH_SEARCH_LOG="$T/gh-search.log"
 export PATH="$T/bin:$PATH" GH_LOG="$T/gh.log" GH_LIST_LOG="$T/gh-list.log" OMA_SITE="http://127.0.0.1:$PORT" \
@@ -113,8 +139,13 @@ echo 'theorem a : True := trivial' > proofs/p-a.lean; lease p-a
 OUT="$(PREFLIGHT_UNAVAILABLE=1 tools/oma.sh submit p-a 2>&1)"; RC=$?
 check "submit: unavailable upstream preflight keeps the lease and stays out of the batch" \
   '[ $RC -ne 0 ] && [[ "$OUT" == *"could not verify"* ]] && [ ! -s .oma/batch/queue.tsv ] && [ -f .oma/leases/p-a ]'
-OUT="$(tools/oma.sh submit p-a 2>&1)"; RC=$?
-check "submit: queues the checked proof" '[ $RC -eq 0 ] && [[ "$OUT" == *"waits in your batch (1 files)"* ]] && [ "$(cut -f2 .oma/batch/queue.tsv)" = proofs/p-a.lean ]'
+for answer in unavailable incomplete partial other; do
+  OUT="$(FORK_REF_FAILURE=1 FORK_REF_REPLY="$answer" tools/oma.sh submit p-a 2>&1)"; RC=$?
+  check "submit: $answer GitHub ref reply keeps the lease and stays out of the batch" \
+    '[ $RC -ne 0 ] && [[ "$OUT" == *"could not read your fork"* ]] && [ ! -s .oma/batch/queue.tsv ] && [ -f .oma/leases/p-a ]'
+done
+OUT="$(FORK_REF_FAILURE=1 FORK_REF_REPLY=absent tools/oma.sh submit p-a 2>&1)"; RC=$?
+check "submit: queues the checked proof after the exact GitHub lookup confirms no single-PR branch" '[ $RC -eq 0 ] && [[ "$OUT" == *"waits in your batch (1 files)"* ]] && [ "$(cut -f2 .oma/batch/queue.tsv)" = proofs/p-a.lean ]'
 check "submit: no pull request and no push" '[ ! -s "$GH_LOG" ] && [ -z "$(remote_branch)" ]'
 check "submit: the lease is kept until the file goes out" '! grep -q "\"reason\": \"submitted\"" "$MOCK_LOG" && [ -f .oma/leases/p-a ]'
 A_BLOB=$(git hash-object proofs/p-a.lean)
@@ -285,8 +316,10 @@ rm -f .oma/batch/queue.tsv statements/s9.lean reductions/s9.R1.lean proofs/s9.R1
 echo 'theorem k : True := trivial' > proofs/p-k.lean; lease p-k
 OMA_BATCH=0 CREATE_FAIL=1 tools/oma.sh submit p-k > /dev/null 2>&1
 lease p-k; : > "$GH_LOG"
-OUT="$(PR_NUMBER=85 tools/oma.sh submit p-k 2>&1)"; RC=$?
-check "submit: a file on its own branch already is finished there" '[ $RC -eq 0 ] && [[ "$OUT" == *"finishing that one"* ]] && grep -qx "p-k" "$GH_LOG" && ! grep -q p-k .oma/batch/queue.tsv 2>/dev/null'
+FORK_REF_SHA=$(git --git-dir="$T/origin.git" rev-parse refs/heads/oma/p-k)
+OUT="$(FORK_REF_FAILURE=1 FORK_REF_REPLY=present FORK_REF_BRANCH=oma/p-k FORK_REF_SHA="$FORK_REF_SHA" \
+  PR_NUMBER=85 tools/oma.sh submit p-k 2>&1)"; RC=$?
+check "submit: an existing single-PR branch is recovered by the exact GitHub ref lookup" '[ $RC -eq 0 ] && [[ "$OUT" == *"finishing that one"* ]] && grep -qx "p-k" "$GH_LOG" && ! grep -q p-k .oma/batch/queue.tsv 2>/dev/null'
 git checkout -q main 2>/dev/null || true
 # 17. At most OMA_BATCH_SEND_LIMIT files go in one pull request; a proof goes with its statement; the rest waits.
 for x in l m; do echo "theorem $x : True := trivial" > "proofs/p-$x.lean"; lease "p-$x"; tools/oma.sh submit "p-$x" > /dev/null 2>&1; done

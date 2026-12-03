@@ -170,9 +170,35 @@ submission_pr_file() {
   gh api "repos/$UPSTREAM_REPO/pulls/$1/files?per_page=2" --jq 'if length == 1 then .[0].filename else empty end'
 }
 submission_tip() {
-  local ref="refs/heads/$1" row sha
-  row=$(git ls-remote --heads origin "$ref") || return 1
-  [[ -n "$row" ]] || return 0
+  local ref="refs/heads/$1" row sha origin repo
+  if row=$(git ls-remote --heads origin "$ref"); then
+    [[ -n "$row" ]] || return 0
+  else
+    # A failed ref advertisement tells us nothing about the branch. Query the
+    # exact ref on the same GitHub fork before choosing the submission path.
+    origin=$(git remote get-url origin) || return 1
+    case "$origin" in
+      https://github.com/*) repo=${origin#https://github.com/} ;;
+      git@github.com:*) repo=${origin#git@github.com:} ;;
+      ssh://git@github.com/*) repo=${origin#ssh://git@github.com/} ;;
+      *) return 1 ;;
+    esac
+    repo=${repo%.git}
+    [[ "$repo" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]] || return 1
+    row=$(gh api graphql -f query='query($owner:String!, $name:String!, $ref:String!) {
+      repository(owner:$owner,name:$name) {
+        ref(qualifiedName:$ref) { name prefix target { __typename oid } }
+      }
+    }' -f owner="${repo%/*}" -f name="${repo#*/}" -f ref="$ref" --jq '
+      select((.errors | length) == 0) | .data.repository
+      | select(type == "object" and has("ref"))
+      | if .ref == null then "missing"
+        elif .ref.target.__typename == "Commit" and (.ref.name | type) == "string"
+          and (.ref.prefix | type) == "string"
+        then [.ref.target.oid, (.ref.prefix + .ref.name)] | @tsv
+        else empty end') || return 1
+    [[ "$row" != missing ]] || return 0
+  fi
   sha=${row%%$'\t'*}
   [[ "$sha" =~ ^[0-9a-f]{40}$ && "$row" == "$sha"$'\t'"$ref" ]] || return 1
   printf '%s\n' "$sha"
