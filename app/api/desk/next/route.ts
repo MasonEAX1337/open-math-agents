@@ -4,7 +4,8 @@ import { deskDown, deskOnline, getElsewhereReports, getLiveMap, getStats, getSte
 import { claimTeam, deadEnds } from "@/lib/team";
 import { json, clientIp, guarded } from "@/lib/desk";
 import { points as scorePoints, utilityOf } from "@/lib/points";
-import { STEP_RE, refutedReductions, stepOnRefutedBranch, stepSkeleton } from "@/lib/steps";
+import { STEP_RE, reductionHypotheses, refutedReductions, stepOnRefutedBranch, stepSkeleton } from "@/lib/steps";
+import { reductionFile } from "@/lib/stepinfo";
 import { SITE, REPO } from "@/lib/site";
 import { teamFields, type TeamNote } from "@/lib/collab";
 import EVENT from "@/content/event.json";
@@ -235,10 +236,15 @@ async function handle(req: Request) {
     if (wanted && !solved.has(wanted) && (underReview(wanted) || all.some((step) => step.id === wanted && stepUnderReview(step)))) return json(underReviewError(wanted), 409);
     const steps = all.filter((s) => !s.solved && !blocked(s) && !solved.has(s.id) && !stepUnderReview(s) && (s.id === wanted || !pendingBlocks(s.id)));
     const picked: Step | null | undefined = wanted ? steps.find((x) => x.id === wanted) : pick(steps, crowd);
-    // The full list carries no statements (size): read the chosen step's own record.
-    const s: Step | null | undefined = picked ? ((await getSteps(picked.id, true)).find((x) => x.id === picked.id) ?? picked) : picked;
+    // The full list omits statements. If the detailed read is unavailable, recover the statement from the merged file.
+    let s: Step | null | undefined = picked ? ((await getSteps(picked.id, true)).find((x) => x.id === picked.id) ?? picked) : picked;
     if (s && blocked(s)) return refutedResponse();
     if (!s) return json({ error: wanted ? "not_found_or_solved" : "nothing_matches", hint: "No open step right now. Try --kind known." }, 404);
+    if (!s.statement) {
+      const file = await reductionFile(s.reduction);
+      const statement = file.ok ? reductionHypotheses(file.src)[s.k - 1] : undefined;
+      if (statement) s = { ...s, statement };
+    }
     const r = await take(s.id, s.points);
     if (r.error === "refuted_reduction") return refutedResponse();
     if (r.error) return json(r, r.error === "rate_limited" ? 429 : 409);

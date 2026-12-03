@@ -11,7 +11,7 @@ const FLAGGED = Object.keys(review.flagged).find((id) => !(id in review.confirme
 const CONFIRMED = Object.keys(review.confirmed)[0];
 const OK = "Fine.fine_1";
 const STEP_F = `${FLAGGED}.R1.H1`, STEP_OK = `${OK}.R1.H1`;
-const state = { solved: [] };
+const state = { solved: [], reductionReads: [] };
 globalThis.__deskStub = state;
 
 const STUBS = {
@@ -28,7 +28,16 @@ const STUBS = {
     export const deskOnline = true, deskDown = () => false, hashIp = () => "h";
     export const getElsewhereReports = async () => ({}), getLiveMap = async () => new Map();
     export const getStats = async () => ({ solved: globalThis.__deskStub.solved });
-    export const getSteps = async (id) => [step(${JSON.stringify(FLAGGED)}), step(${JSON.stringify(OK)})].filter((s) => !id || s.id === id);`,
+    export const getSteps = async (id) => {
+      if (globalThis.__deskStub.slimSteps && id) return [];
+      const steps = [step(${JSON.stringify(FLAGGED)}), step(${JSON.stringify(OK)})].filter((s) => !id || s.id === id);
+      return globalThis.__deskStub.slimSteps ? steps.map((s) => ({ ...s, statement: "" })) : steps;
+    };`,
+  "@/lib/stepinfo": `export const reductionFile = async (id) => {
+    const state = globalThis.__deskStub;
+    state.reductionReads.push(id);
+    return state.reductionSource ? { ok: true, src: state.reductionSource } : { ok: false, missing: false };
+  };`,
   "@/lib/team": `export const claimTeam = async () => ({ lease: "00000000-0000-0000-0000-000000000001", boardOn: false }), deadEnds = async () => [];`,
   "@/lib/desk": `export const json = (b, status = 200) => new Response(JSON.stringify(b), { status }), clientIp = () => "1.1.1.1", guarded = (h) => h;`,
   "@/lib/points": `export const points = () => 10, utilityOf = () => 1;`,
@@ -118,4 +127,41 @@ test("without a fresh list of open pull requests the desk hands out nothing (503
     }
   }
   assert.equal((await ask(`problem=${OK}`)).status, 200);
+});
+
+test("a slim step is handed out with its statement from the merged reduction", async () => {
+  state.slimSteps = true;
+  state.reductionReads.length = 0;
+  state.reductionSource = "def H1 : Prop :=\n  ∀ n : ℕ, n ≤ n + 1\n\ndef H2 : Prop := False";
+  try {
+    const r = await ask(`problem=${STEP_OK}`);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.problem.lean, "def H1 : Prop := ∀ n : ℕ, n ≤ n + 1");
+    assert.match(r.body.skeleton, /-- H1 := ∀ n : ℕ, n ≤ n \+ 1/);
+    assert.deepEqual(state.reductionReads, [`${OK}.R1`]);
+  } finally {
+    delete state.slimSteps;
+    delete state.reductionSource;
+  }
+});
+
+test("the desk uses the detailed statement without reading the reduction file", async () => {
+  state.reductionReads.length = 0;
+  const r = await ask(`problem=${STEP_OK}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.problem.lean, "def H1 : Prop := True");
+  assert.deepEqual(state.reductionReads, []);
+});
+
+test("an unavailable merged file still leaves the registered import in the skeleton", async () => {
+  state.slimSteps = true;
+  state.reductionReads.length = 0;
+  try {
+    const r = await ask(`problem=${STEP_OK}`);
+    assert.equal(r.status, 200);
+    assert.match(r.body.skeleton, /theorem OMA.solution : OMA.R_Fine_fine_1_R1.H1/);
+    assert.deepEqual(state.reductionReads, [`${OK}.R1`]);
+  } finally {
+    delete state.slimSteps;
+  }
 });
