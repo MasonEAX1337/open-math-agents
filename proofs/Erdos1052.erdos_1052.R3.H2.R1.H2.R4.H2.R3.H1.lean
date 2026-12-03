@@ -121,10 +121,6 @@ theorem sum_udiv_eq_prod {n : ℕ} (hn : n ≠ 0) :
     (fun S hS => primeFactors_ppart (Finset.mem_powerset.mp hS))
     (fun d hd => eq_ppart_of_mem_udiv hd)
 
-theorem prod_primeFactors_pow_self {n : ℕ} (hn : n ≠ 0) :
-    ∏ p ∈ n.primeFactors, p ^ n.factorization p = n :=
-  (eq_ppart_of_mem_udiv (self_mem_udiv hn)).symm
-
 -- Balance equation: for a unitary perfect n the product of (1 + p^a) over p^a || n is 2 * n.
 theorem prod_eq_two_mul {n : ℕ} (h : Erdos1052.IsUnitaryPerfect n) :
     ∏ p ∈ n.primeFactors, (1 + p ^ n.factorization p) = 2 * n := by
@@ -135,11 +131,10 @@ theorem prod_eq_two_mul {n : ℕ} (h : Erdos1052.IsUnitaryPerfect n) :
 end OMA.FastOneUPN
 
 theorem OMA.solution : OMA.R_Erdos1052_erdos_1052_R3_H2_R1_H2_R4_H2_R3.H1 := by
-  intro n hn hk
-  have hpos : 0 < n := hn.2
+  intro n hn _
   have hodd : (n.primeFactors.erase 2).card ≤ n.factorization 2 + 1 := by
     have heq := OMA.FastOneUPN.prod_eq_two_mul hn
-    have hne : 2 * n ≠ 0 := by omega
+    have hne : 2 * n ≠ 0 := Nat.mul_ne_zero (by decide) hn.2.ne'
     have hdvd : 2 ^ (n.primeFactors.erase 2).card ∣ 2 * n := by
       rw [← heq]
       calc 2 ^ (n.primeFactors.erase 2).card = ∏ _p ∈ n.primeFactors.erase 2, 2 :=
@@ -156,12 +151,8 @@ theorem OMA.solution : OMA.R_Erdos1052_erdos_1052_R3_H2_R1_H2_R4_H2_R3.H1 := by
     rw [Nat.factorization_mul (by norm_num) (by omega), Finsupp.add_apply,
       Nat.Prime.factorization_self Nat.prime_two] at h2
     omega
-  have h2mem : 2 ∈ n.primeFactors := by
-    by_contra h
-    rw [Finset.erase_eq_of_notMem h] at hodd
-    have : n.factorization 2 = 0 := Nat.factorization_eq_zero_of_not_dvd (by
-      intro hd; exact h (Nat.mem_primeFactors.2 ⟨Nat.prime_two, hd, hpos.ne'⟩))
-    omega
-  have hcard : (n.primeFactors.erase 2).card = n.primeFactors.card - 1 := Finset.card_erase_of_mem h2mem
-  have hle : n.primeFactors.card - 2 ≤ n.factorization 2 := by omega
-  exact (pow_dvd_pow 2 hle).trans (Nat.ordProj_dvd n 2)
+  -- Erasing 2 removes at most one prime, so no evenness argument is needed.
+  have hcard : n.primeFactors.card - 1 ≤ (n.primeFactors.erase 2).card :=
+    Finset.pred_card_le_card_erase
+  exact (pow_dvd_pow 2 (show n.primeFactors.card - 2 ≤ n.factorization 2 by omega)).trans
+    (Nat.ordProj_dvd n 2)
