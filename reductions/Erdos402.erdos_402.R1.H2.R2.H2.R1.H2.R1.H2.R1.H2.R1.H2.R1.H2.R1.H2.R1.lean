@@ -50,8 +50,7 @@ def H3 : Prop :=
     ¬(2 * A.card - 3).Prime →
     (12 ≤ A.card → ¬(2 * A.card - 5).Prime) →
     (∀ p k : ℕ, p.Prime → A.card ≤ p → p < 2 * A.card →
-      2 ≤ k → k * (k - 1) ≤ A.card → 2 * A.card ≤ p + k + 1 →
-      A.card ^ 2 < 2 * (p / 2 + 1) ^ 2 → False) →
+      2 ≤ k → k * (k - 1) ≤ A.card → 2 * A.card ≤ p + k + 1 → False) →
     ∃ a ∈ A, ∃ b ∈ A, (a.gcd b : ℚ) ≤ (a / A.card : ℚ)
 
 -- The crossed gcd identity is adapted from @retiredrats' merged
@@ -134,16 +133,31 @@ theorem normalized_crossed_bounds (A : Finset ℕ) {a b d e : ℕ}
   · exact ordered hd he hlt hdx hdy hex hey
   · exact ordered he hd hlt hex hey hdx hdy
 
+private theorem window_square {n p k : ℕ} (hn : 5 ≤ n) (hk : 2 ≤ k)
+    (hbudget : k * (k - 1) ≤ n) (hgap : 2 * n ≤ p + k + 1) :
+    n ^ 2 < 2 * (p / 2 + 1) ^ 2 := by
+  have htwok : 2 * k ≤ n := by
+    by_cases hlarge : 3 ≤ k
+    · calc
+        2 * k = k * 2 := Nat.mul_comm _ _
+        _ ≤ k * (k - 1) := Nat.mul_le_mul_left k (by omega)
+        _ ≤ n := hbudget
+    · omega
+  have hscaled : 3 * n ≤ 4 * (p / 2 + 1) := by omega
+  have hsquared := Nat.pow_le_pow_left hscaled 2
+  have hn2 : 0 < n ^ 2 := pow_pos (by omega) _
+  nlinarith only [hsquared, hn2]
+
 theorem main : H1 → H2 → H3 → OMA.R_Erdos402_erdos_402_R1_H2_R2_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1.H2 := by
   intro hclose hgeneral hremaining A hzero hne hnorm hsmooth hfactors hbox hresidues heven hPair hcount hprev
+  have hn : 5 ≤ A.card := by
+    obtain ⟨p, q, r, s, t, hprime, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      ⟨a, ha, hpa⟩, _, _, _, _⟩ := hfactors
+    have hsmall := hsmooth a ha p hprime hpa
+    have htwo := hprime.two_le
+    omega
   by_cases hp : (2 * A.card - 3).Prime
-  · have hn : 5 ≤ A.card := by
-      obtain ⟨p, q, r, s, t, hprime, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-        ⟨a, ha, hpa⟩, _, _, _, _⟩ := hfactors
-      have hsmall := hsmooth a ha p hprime hpa
-      have htwo := hprime.two_le
-      omega
-    obtain ⟨x, y, d, e, hx, hxy, hy, hsum, hd, he, hde, hdx, hdy, hex, hey⟩ :=
+  · obtain ⟨x, y, d, e, hx, hxy, hy, hsum, hd, he, hde, hdx, hdy, hex, hey⟩ :=
       (hcount (2 * A.card - 3) hp (by omega) (by omega)).2
     have hx' : x = A.card - 2 := by omega
     have hy' : y = A.card - 1 := by omega
@@ -151,9 +165,9 @@ theorem main : H1 → H2 → H3 → OMA.R_Erdos402_erdos_402_R1_H2_R2_H2_R1_H2_R
     subst y
     exact hclose A d e hn hd he hde hdx hdy hex hey
   · by_cases hnear : ∃ p k : ℕ, p.Prime ∧ A.card ≤ p ∧ p < 2 * A.card ∧
-        2 ≤ k ∧ k * (k - 1) ≤ A.card ∧ 2 * A.card ≤ p + k + 1 ∧
-        A.card ^ 2 < 2 * (p / 2 + 1) ^ 2
-    · obtain ⟨p, k, hprime, hlo, hhi, hk, hbudget, hgap, hsq⟩ := hnear
+        2 ≤ k ∧ k * (k - 1) ≤ A.card ∧ 2 * A.card ≤ p + k + 1
+    · obtain ⟨p, k, hprime, hlo, hhi, hk, hbudget, hgap⟩ := hnear
+      have hsq := window_square hn hk hbudget hgap
       obtain ⟨x, y, d, e, hx, hxy, hy, hsum, hd, he, hde, hdx, hdy, hex, hey⟩ :=
         (hcount p hprime hlo hhi).2
       have hcop : y.Coprime x := by
@@ -169,17 +183,10 @@ theorem main : H1 → H2 → H3 → OMA.R_Erdos402_erdos_402_R1_H2_R2_H2_R1_H2_R
         hcop hsquare hd he hde hdx hdy hex hey
     · have hnoFive (hn : 12 ≤ A.card) : ¬(2 * A.card - 5).Prime := by
         intro hprime
-        have hmid : (2 * A.card - 5) / 2 + 1 = A.card - 2 := by omega
-        have hsq : A.card ^ 2 < 2 * (A.card - 2) ^ 2 := by
-          let j := A.card - 12
-          have hn' : A.card = j + 12 := by dsimp [j]; omega
-          rw [hn', Nat.add_sub_assoc (by decide : 2 ≤ 12)]
-          norm_num
-          nlinarith only [Nat.zero_le j, Nat.zero_le (j ^ 2)]
         exact hnear ⟨2 * A.card - 5, 4, hprime, by omega, by omega, by decide,
-          by omega, by omega, by rwa [hmid]⟩
+          by omega, by omega⟩
       exact hremaining A hzero hne hnorm hsmooth hfactors hbox hresidues heven hPair hcount hprev hp
-        hnoFive (fun p k hprime hlo hhi hk hbudget hgap hsq =>
-          hnear ⟨p, k, hprime, hlo, hhi, hk, hbudget, hgap, hsq⟩)
+        hnoFive (fun p k hprime hlo hhi hk hbudget hgap =>
+          hnear ⟨p, k, hprime, hlo, hhi, hk, hbudget, hgap⟩)
 
 end OMA.R_Erdos402_erdos_402_R1_H2_R2_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1_H2_R1
