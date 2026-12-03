@@ -287,8 +287,6 @@ private def bell (n m b : ℕ) (f : ℕ → ℕ → ℕ) : ℕ :=
     else 512) (m-2^n) (m/2+1-(m-2^n))
 
 
--- The cached bounds use the checked-stage method of the merged maximum-158
--- proof. Unlisted entries have the unconditional lower bound zero.
 private theorem minFrom_mono (f g : ℕ → ℕ) (h : ∀ x, f x ≤ g x) (a l : ℕ) :
     minFrom f a l ≤ minFrom g a l := by
   induction l with
@@ -304,183 +302,76 @@ private theorem bell_mono (n m b : ℕ) {f g : ℕ → ℕ → ℕ} (h : ∀ m b
   · exact minFrom_mono _ _ (fun d => Nat.add_le_add (h _ _) (h _ _)) _ _
   · exact le_rfl
 
-private def digit (x i : ℕ) := (x >>> (8*i)) % 256
+/-- A lower table for the first envelope layer gives the rank-182 bound. -/
+theorem envelope_third_from_stage (first : ℕ → ℕ → ℕ)
+    (hfirst : ∀ m b, first m b ≤ bell 7 m b (fun i _ => expand 7 i-i))
+    (hfinal : 132 ≤ bell 8 182 157 first) :
+    132 ≤ envelope 7 2 182 157 := by
+  have h (m b : ℕ) : first m b ≤ envelope 7 1 m b := hfirst m b
+  exact hfinal.trans (bell_mono 8 182 157 h)
 
-private def stageRow (s : ℕ × ℕ × ℕ × ℕ) (m : ℕ) : ℕ :=
-  if m < s.1 then 0 else (s.2.2.2 >>> (s.2.2.1*(m-s.1))) % (1 <<< s.2.2.1)
+/-- Lower tables for two envelope layers give the rank-193 bound for six free elements. -/
+theorem envelope_fourth_from_stages (first second : ℕ → ℕ → ℕ)
+    (hfirst : ∀ m b, first m b ≤ bell 6 m b (fun i _ => expand 6 i-i))
+    (hsecond : ∀ m b, second m b ≤ bell 7 m b first)
+    (hfinal : 113 ≤ bell 8 193 157 second) :
+    113 ≤ envelope 6 3 193 157 := by
+  have firstLower (m b : ℕ) : first m b ≤ envelope 6 1 m b := hfirst m b
+  have secondLower (m b : ℕ) : second m b ≤ envelope 6 2 m b :=
+    (hsecond m b).trans (bell_mono 7 m b firstLower)
+  exact hfinal.trans (bell_mono 8 193 157 secondLower)
 
-private def lookup (s : ℕ × ℕ × ℕ × ℕ) (m b : ℕ) : ℕ :=
-  let v := stageRow s m
-  let lo := digit v 0
-  if m < s.2.1 ∧ lo ≤ b ∧ b < lo + digit v 1 then digit v (2+(b-lo)) else 0
+theorem bell_agrees
+    (M : (ℕ → ℕ) → ℕ → ℕ → ℕ)
+    (B : ℕ → ℕ → ℕ → (ℕ → ℕ → ℕ) → ℕ)
+    (E : ℕ → ℕ → ℕ)
+    (hzero : ∀ f lo, M f lo 0 = 512)
+    (hsucc : ∀ f lo n, M f lo (n+1) = min (f (lo+n)) (M f lo n))
+    (hE : ∀ n m, E n m = expand n m)
+    (hB : ∀ n m b f, B n m b f =
+      M (fun j =>
+        let i := m-j
+        let lo := E n i-i
+        let other := max (i-j) (E n j-j)
+        if lo+other ≤ b then M (fun d => f i d + f j (b-d)) lo (b-other+1-lo)
+        else 512) (m-2^n) (m/2+1-(m-2^n))) :
+    ∀ n m b f, B n m b f = bell n m b f := by
+  have hM (f : ℕ → ℕ) (lo n : ℕ) : M f lo n = minFrom f lo n := by
+    induction n with
+    | zero => exact hzero f lo
+    | succ n ih => rw [hsucc, minFrom, ih]
+  intro n m b f
+  rw [hB]
+  simp only [hM, hE, bell]
 
-private def verifyStage (s : ℕ × ℕ × ℕ × ℕ) (f : ℕ → ℕ → ℕ) : Bool :=
-  every (fun m =>
-    let v := stageRow s m
-    every (fun j =>
-      let z := digit v (2+j)
-      if z == 0 then true else decide (z ≤ f m (digit v 0+j))) (digit v 1)) s.2.1
+theorem envelope_third_from_view
+    (B : ℕ → ℕ → ℕ → (ℕ → ℕ → ℕ) → ℕ) (E : ℕ → ℕ → ℕ)
+    (hB : ∀ n m b f, B n m b f = bell n m b f)
+    (hE : ∀ n m, E n m = expand n m)
+    (first : ℕ → ℕ → ℕ)
+    (hfirst : ∀ m b, first m b ≤ B 7 m b (fun i _ => E 7 i-i))
+    (hfinal : 132 ≤ B 8 182 157 first) :
+    132 ≤ envelope 7 2 182 157 := by
+  apply envelope_third_from_stage first
+  · intro m b
+    simpa only [hB,hE] using hfirst m b
+  · simpa only [hB] using hfinal
 
-/-- One row of verifyStage, so that a stage can be checked in blocks of rows. -/
-private def rowOK (s : ℕ × ℕ × ℕ × ℕ) (f : ℕ → ℕ → ℕ) (m : ℕ) : Bool :=
-  let v := stageRow s m
-  every (fun j =>
-    let z := digit v (2+j)
-    if z == 0 then true else decide (z ≤ f m (digit v 0+j))) (digit v 1)
-
-private theorem verifyStage_of_rows (s : ℕ × ℕ × ℕ × ℕ) (f : ℕ → ℕ → ℕ) (n : ℕ)
-    (hn : s.2.1 = n) (h : every (rowOK s f) n = true) : verifyStage s f = true := by
-  subst hn
-  exact h
-
-private theorem lookup_le {s : ℕ × ℕ × ℕ × ℕ} {f : ℕ → ℕ → ℕ}
-    (h : verifyStage s f = true) (m b : ℕ) : lookup s m b ≤ f m b := by
-  let v := stageRow s m
-  let lo := digit v 0
-  unfold lookup
-  change (if m < s.2.1 ∧ lo ≤ b ∧ b < lo + digit v 1 then digit v (2+(b-lo)) else 0) ≤ _
-  split_ifs with hb
-  · have row := every_spec (p := fun m => _) (show every _ s.2.1 = true from h) hb.1
-    change every (fun j => if digit v (2+j) == 0 then true else
-      decide (digit v (2+j) ≤ f m (lo+j))) (digit v 1) = true at row
-    have cell := every_spec row (i := b-lo) (by omega)
-    by_cases hz : digit v (2+(b-lo))=0
-    · rw [hz]; omega
-    · simp only [beq_iff_eq,if_neg hz,decide_eq_true_eq] at cell
-      rwa [show lo+(b-lo)=b by omega] at cell
-  · omega
-
-
-private def fourthStage1 : ℕ × ℕ × ℕ × ℕ :=
-  ⟨6, 97, 152, 0x18011800000000000000000000000000000018180219000000000000000000000000001919191904190000000000000000000000001a1a1a1a1a051a0000000000000000000000181a1a1a1a1b061b000000000000000000001919191b1b1b1b071c000000000000000019191a1a1a1b1b1c1c091c0000000000000017191a1a1a1a1a1a1c1d0a1d0000000000000018181a1b1b1b1b1b1b1d0a1e0000000000000019191b1c1c1c1c1c1c1e0a1e00000000000000191a1a1c1c1c1c1d1d1d0a1f000000000000001a1b1b1d1d1d1d1e1e1e0a1f000000000000001c1c1d1d1e1e1e1e1e1e0a1e000000000000001c1c1c1c1e1f1f1f1f1f0a1f00000000000000001d1d1d1d1f20202020092000000000000000001c1d1d1e1e202020200921000000000000001a1c1c1e1f1f212121210a2100000000000000001a1a1d1f20202121220922000000000000000000001b1e202020202207230000000000000000001c1c1f21212121230823000000000000000000001d1d202121222207240000000000000000001e1e1e20202223230824000000000000001e1e1e1e1e21232323230a2300000000000000001f1f1f1f1f2224242409240000000000000000202020202020232424092500000000000000202020202121212323250a25000000000000001f2121212121212121240a2600000000000000202121222222222222250a2600000000000000202223232323232325250a250000000000000000212323232323232323092600000000000000222224242424242424240a260000000000000000242424242424242424092500000000000000232323232323232323230a2300000000000000242424242424242424240a24000000000000000025252525252525252509250000000000000000252525252525252525092600000000000000262626262626262626260a26000000000000000026262626262626262709270000000000000000000025252525252527072800000000000000000026262626262626280828000000000000000000002626262626272707290000000000000000002424252525272828082900000000000000232323232326282828280a28000000000000000024242424242729292909290000000000000000242424242525282929092a000000000000002223232325262628282a0a2a000000000000001f2121212426262626290a2b000000000000001e1e1e2225272727272a0a2b000000000000001f1f2326272728282a2a0a2a000000000000001f2020242626282828280a2b00000000000000202121242427292929290a2b00000000001f21212121252829292929290c2a00191d2022222222262828282828282828102800151a1e2122222323262629292929292910290000161b1f2121232323232729292929290f2a0010171c1f1f222424242427272828282a102a000011181c1c20232424242424262626290f2b00001218181d212323232323232323272a0f2b121212191e000024242424242424282a2a112a00000013000000002424242424252528280e2b00000000000000222223232325252525290a2b00000000000000212121242626262629290a2a00000000000000222526262626262828280a280000000000000000232525252525252525092900000000000000202323262626262626260a2900000000000000202426262626262626260a2800000000002124242525252525252525250c26001d212123232323232323232323232323102300001d1d202020242424242424242424240f24000017171c1c1c212424242424242424240f250016161616161d212123232323232323251025000000171717171d1d20202021212121240e2600000000000017171c1c1c1e1e1e1e22250b260000000000000016161a1a1a1a1f2325250a25000000000000000014141414141b2023230926000000000000001515151515151c2020240a260000000000000016161616161c1c2124240a2500000000000000161616161d21212323230a230000000000000000171717171d1d2020200924000000000000001717171717171c1c1c210a2400000000000000161616161616161d21210a230000000000171717171717171d1d2020200c21001717171717171717171c1c1c1e1e1e1e101e000016161616161616161616161a1a1a1a0f1f001414141414141414141414141414141b101f0015151515151515151515151515151515102000000000151515151515151515151515150d22000000000000000014141414141414141409240000000000000000000012121212121212072600000000000000000000000f0f0f0f0f0f06280000000000000000000000000000101010032a⟩
-
-private def fourthStage2 : ℕ × ℕ × ℕ × ℕ :=
-  ⟨54, 140, 96, 0x4345024700000000003f434346460546000000003b3c4343444406470000003a3a3d414244450748003438383d3e4343454609482a3035353c3e414344460a492a31313a3e3e424244460a492b373e3e3f3f434545470a4800333c3d3f404444444609492d393e3e4041444545450a49003e3f4144454546464609483f4143454646464646460a46004040424547474747470947003f3f41434646474747094800000040404444464646074900000041414144444449074900000041414141414148074a00000000424242424246064b0000004141424242434a074b0000003f3f4141414448074c00000000003f3f44454a054c00000000004345484b4b054b00000000000045454949044c00000000000045464646044d0000000000000046474b034d00000000000000004748024e0000000000000046484b034e00000000000046484a4c044d00000000000045474749044e0000000000464646484a054e00000000004647474b4b054d000000454648484b4b4b074b00000043434648484848074c00000000444447494949064d0000004445454849494a074d0000004245454648484a074e0000004343464646494a074e003f3f4343434749494b094d0039393f3f3f4647474a094e373939393944464646490a4e00003a4144444447474a084d00004545454548484a4a084b00000000464646464848064c00000000464646464646064c00004547474747474747084b000047474747474747470849464646464646464646460a460047474747474747474709470045454747474747474709480000004545454646464607490000004242444444444907490000003e3e4141414148074a00000000383d3d3d3d46064b0000003737373737434a074b00000038383838383f48074c0000000000393939454a054c00000000003a41484b4b054b0000000000003b454949044c0000000000003b414646044d0000000000000042424b034d00000000000000003c48024e000000000000003d444b034e0000000000003e484a4c044d0000000000003e444749044e00000000003c3e43454a054e00000000003d3f474b4b054d0000003e4348484b4b4b074b0000003d3d4444484848074c000000003d3e3e444444064d000000393c3e3e3e3e4a074d0000003a3a3d3f3f3f46074e0000003b3b3e3f3f404a074e003b3b3c3e3e4046494b094d003a3a3c3c3c3f404547094e38383a3b3d3d3f3f41490a4e00393c3c3d3d4045474a094d3a3c3c3c3f4346484a4a0a4b003a3a3a3d3d40444646094c35393b3b3b3e3e4040460a4c3a3b3b3c3c3e3e4247470a4b383a3a3c3c3c3c4343470a4b00353538383b3d3d3d3d094d00000035353535393c3d074f00000000313436363636065100000000002e323536360553000000000000000033350255⟩
-
-set_option maxRecDepth 10000 in
-set_option maxHeartbeats 5000000 in
-private theorem fourth_stage_1_verified : verifyStage fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m)) = true := by
-  have part0 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 0 6 = true := by decide +kernel
-  have through6 := every_append 6 (every_zero (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m)))) part0 (by decide)
-  have part6 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 6 6 = true := by decide +kernel
-  have through12 := every_append 12 through6 part6 (by decide)
-  have part12 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 12 6 = true := by decide +kernel
-  have through18 := every_append 18 through12 part12 (by decide)
-  have part18 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 18 6 = true := by decide +kernel
-  have through24 := every_append 24 through18 part18 (by decide)
-  have part24 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 24 6 = true := by decide +kernel
-  have through30 := every_append 30 through24 part24 (by decide)
-  have part30 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 30 6 = true := by decide +kernel
-  have through36 := every_append 36 through30 part30 (by decide)
-  have part36 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 36 6 = true := by decide +kernel
-  have through42 := every_append 42 through36 part36 (by decide)
-  have part42 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 42 6 = true := by decide +kernel
-  have through48 := every_append 48 through42 part42 (by decide)
-  have part48 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 48 6 = true := by decide +kernel
-  have through54 := every_append 54 through48 part48 (by decide)
-  have part54 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 54 6 = true := by decide +kernel
-  have through60 := every_append 60 through54 part54 (by decide)
-  have part60 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 60 6 = true := by decide +kernel
-  have through66 := every_append 66 through60 part60 (by decide)
-  have part66 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 66 6 = true := by decide +kernel
-  have through72 := every_append 72 through66 part66 (by decide)
-  have part72 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 72 6 = true := by decide +kernel
-  have through78 := every_append 78 through72 part72 (by decide)
-  have part78 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 78 6 = true := by decide +kernel
-  have through84 := every_append 84 through78 part78 (by decide)
-  have part84 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 84 6 = true := by decide +kernel
-  have through90 := every_append 90 through84 part84 (by decide)
-  have part90 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 90 6 = true := by decide +kernel
-  have through96 := every_append 96 through90 part90 (by decide)
-  have part96 : everyFrom (rowOK fourthStage1 (fun m b => bell 6 m b (fun m _ => expand 6 m-m))) 96 1 = true := by decide +kernel
-  have through97 := every_append 97 through96 part96 (by decide)
-  exact verifyStage_of_rows _ _ 97 rfl through97
-
-set_option maxRecDepth 10000 in
-set_option maxHeartbeats 5000000 in
-private theorem fourth_stage_2_verified : verifyStage fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1)) = true := by
-  have part0 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 0 4 = true := by decide +kernel
-  have through4 := every_append 4 (every_zero (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1)))) part0 (by decide)
-  have part4 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 4 4 = true := by decide +kernel
-  have through8 := every_append 8 through4 part4 (by decide)
-  have part8 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 8 4 = true := by decide +kernel
-  have through12 := every_append 12 through8 part8 (by decide)
-  have part12 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 12 4 = true := by decide +kernel
-  have through16 := every_append 16 through12 part12 (by decide)
-  have part16 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 16 4 = true := by decide +kernel
-  have through20 := every_append 20 through16 part16 (by decide)
-  have part20 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 20 4 = true := by decide +kernel
-  have through24 := every_append 24 through20 part20 (by decide)
-  have part24 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 24 4 = true := by decide +kernel
-  have through28 := every_append 28 through24 part24 (by decide)
-  have part28 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 28 4 = true := by decide +kernel
-  have through32 := every_append 32 through28 part28 (by decide)
-  have part32 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 32 4 = true := by decide +kernel
-  have through36 := every_append 36 through32 part32 (by decide)
-  have part36 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 36 4 = true := by decide +kernel
-  have through40 := every_append 40 through36 part36 (by decide)
-  have part40 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 40 4 = true := by decide +kernel
-  have through44 := every_append 44 through40 part40 (by decide)
-  have part44 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 44 4 = true := by decide +kernel
-  have through48 := every_append 48 through44 part44 (by decide)
-  have part48 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 48 4 = true := by decide +kernel
-  have through52 := every_append 52 through48 part48 (by decide)
-  have part52 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 52 4 = true := by decide +kernel
-  have through56 := every_append 56 through52 part52 (by decide)
-  have part56 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 56 4 = true := by decide +kernel
-  have through60 := every_append 60 through56 part56 (by decide)
-  have part60 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 60 4 = true := by decide +kernel
-  have through64 := every_append 64 through60 part60 (by decide)
-  have part64 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 64 4 = true := by decide +kernel
-  have through68 := every_append 68 through64 part64 (by decide)
-  have part68 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 68 4 = true := by decide +kernel
-  have through72 := every_append 72 through68 part68 (by decide)
-  have part72 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 72 4 = true := by decide +kernel
-  have through76 := every_append 76 through72 part72 (by decide)
-  have part76 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 76 4 = true := by decide +kernel
-  have through80 := every_append 80 through76 part76 (by decide)
-  have part80 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 80 4 = true := by decide +kernel
-  have through84 := every_append 84 through80 part80 (by decide)
-  have part84 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 84 4 = true := by decide +kernel
-  have through88 := every_append 88 through84 part84 (by decide)
-  have part88 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 88 4 = true := by decide +kernel
-  have through92 := every_append 92 through88 part88 (by decide)
-  have part92 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 92 4 = true := by decide +kernel
-  have through96 := every_append 96 through92 part92 (by decide)
-  have part96 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 96 4 = true := by decide +kernel
-  have through100 := every_append 100 through96 part96 (by decide)
-  have part100 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 100 4 = true := by decide +kernel
-  have through104 := every_append 104 through100 part100 (by decide)
-  have part104 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 104 4 = true := by decide +kernel
-  have through108 := every_append 108 through104 part104 (by decide)
-  have part108 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 108 4 = true := by decide +kernel
-  have through112 := every_append 112 through108 part108 (by decide)
-  have part112 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 112 4 = true := by decide +kernel
-  have through116 := every_append 116 through112 part112 (by decide)
-  have part116 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 116 4 = true := by decide +kernel
-  have through120 := every_append 120 through116 part116 (by decide)
-  have part120 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 120 4 = true := by decide +kernel
-  have through124 := every_append 124 through120 part120 (by decide)
-  have part124 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 124 4 = true := by decide +kernel
-  have through128 := every_append 128 through124 part124 (by decide)
-  have part128 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 128 4 = true := by decide +kernel
-  have through132 := every_append 132 through128 part128 (by decide)
-  have part132 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 132 4 = true := by decide +kernel
-  have through136 := every_append 136 through132 part132 (by decide)
-  have part136 : everyFrom (rowOK fourthStage2 (fun m b => bell 7 m b (lookup fourthStage1))) 136 4 = true := by decide +kernel
-  have through140 := every_append 140 through136 part136 (by decide)
-  exact verifyStage_of_rows _ _ 140 rfl through140
-
-set_option maxRecDepth 12000 in
-set_option maxHeartbeats 5000000 in
-/-- At rank 193 the envelope for six free elements is at least 113. -/
-theorem envelope_fourth_bound : 113 ≤ envelope 6 3 193 157 := by
-  have hfirst (m b : ℕ) : lookup fourthStage1 m b ≤ envelope 6 1 m b :=
-    lookup_le fourth_stage_1_verified m b
-  have hsecond (m b : ℕ) : lookup fourthStage2 m b ≤ envelope 6 2 m b :=
-    (lookup_le fourth_stage_2_verified m b).trans (bell_mono 7 m b hfirst)
-  have hfinal : 113 ≤ bell 8 193 157 (lookup fourthStage2) := by decide +kernel
-  exact hfinal.trans (bell_mono 8 193 157 hsecond)
+theorem envelope_fourth_from_view
+    (B : ℕ → ℕ → ℕ → (ℕ → ℕ → ℕ) → ℕ) (E : ℕ → ℕ → ℕ)
+    (hB : ∀ n m b f, B n m b f = bell n m b f)
+    (hE : ∀ n m, E n m = expand n m)
+    (first second : ℕ → ℕ → ℕ)
+    (hfirst : ∀ m b, first m b ≤ B 6 m b (fun i _ => E 6 i-i))
+    (hsecond : ∀ m b, second m b ≤ B 7 m b first)
+    (hfinal : 113 ≤ B 8 193 157 second) :
+    113 ≤ envelope 6 3 193 157 := by
+  apply envelope_fourth_from_stages first second
+  · intro m b
+    simpa only [hB,hE] using hfirst m b
+  · intro m b
+    simpa only [hB] using hsecond m b
+  · simpa only [hB] using hfinal
 
 private theorem second_largest_of_bell {N lo8 cut8 : ℕ} (hcut8 : cut8 ≤ 512)
     (hbell8 : lo8 ≤ bell 8 cut8 N (fun i _ => expand 8 i - i))
