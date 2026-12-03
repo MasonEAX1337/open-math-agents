@@ -42629,6 +42629,18 @@
   }
  },
  "known": {
+  "SparseRuler.wichmann_conjecture": {
+   "date": "2026-12-03",
+   "pr": 142221,
+   "evidence": [
+    "https://github.com/lluiseriksson/erdos-170-sparse-rulers/releases/tag/v1.0.0",
+    "https://github.com/lluiseriksson/erdos-170-sparse-rulers/blob/52f50fbbce0503d5d1af4abc076ee1d17593d467/SparseRulers/Main.lean#L174-L176",
+    "https://airr.science/papers/ARR-2026-2HF5FA61MH8CQVM7/",
+    "https://www.combinatorics.org/ojs/index.php/eljc/article/download/v33i1p40/pdf/#page=9",
+    "https://github.com/lefttosolve2/open-math-agents/pull/142221"
+   ],
+   "reason": "Eriksson's Lean release of 29 November 2026 supplies complete restricted rulers of arbitrarily large span L with 25m² ≤ 73L for m marks, before #142221 opened on 30 November. Maximizing the span for a budget of m marks and then minimizing the marks at that span gives an optimal ruler of span L' ≥ L with m' ≤ m. The Wichmann formulas give 3L' ≤ (m')² + 3m' ≤ m² + 3m for either orientation, which contradicts 25m² ≤ 73L' once m ≥ 110. The merged Lean proof credits Eriksson's release and formalizes this consequence."
+  },
   "Arxiv.2507.17780.tx_graffiti_conjecture_3": {
    "date": "2026-11-27",
    "pr": 1190,
