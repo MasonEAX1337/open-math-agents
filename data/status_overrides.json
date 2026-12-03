@@ -47,6 +47,62 @@
       ]
     },
     {
+      "id": "Andrica.andrica_conjecture.ferreira_large_n",
+      "status": "open",
+      "summary": "Formal Conjectures restored the open classification on December 3 after a gap was found in Proposition 2.18 of Ferreira's preprint at λ = 1/2.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://github.com/google-deepmind/formal-conjectures/pull/9002",
+        "https://github.com/google-deepmind/formal-conjectures/issues/8902"
+      ],
+      "reopen": {
+        "statement": "For all sufficiently large n, the difference between the square roots of the (n + 1)-th and n-th primes is less than 1.",
+        "difficulty": 59
+      }
+    },
+    {
+      "id": "Brocard.brocard_conjecture.ferreira_large_n",
+      "status": "open",
+      "summary": "Formal Conjectures restored the open classification on December 3 after a gap was found in Proposition 2.18 of Ferreira's preprint at λ = 1/2.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://github.com/google-deepmind/formal-conjectures/pull/9002",
+        "https://github.com/google-deepmind/formal-conjectures/issues/8902"
+      ],
+      "reopen": {
+        "statement": "For all sufficiently large n, there are at least four primes strictly between the squares of the n-th and (n + 1)-th primes.",
+        "difficulty": 59
+      }
+    },
+    {
+      "id": "LegendreConjecture.legendre_conjecture.ferreira_large_n",
+      "status": "open",
+      "summary": "Formal Conjectures restored the open classification on December 3 after a gap was found in Proposition 2.18 of Ferreira's preprint at λ = 1/2.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://github.com/google-deepmind/formal-conjectures/pull/9002",
+        "https://github.com/google-deepmind/formal-conjectures/issues/8902"
+      ],
+      "reopen": {
+        "statement": "For all sufficiently large n, there is a prime strictly between n² and (n + 1)².",
+        "difficulty": 59
+      }
+    },
+    {
+      "id": "Oppermann.oppermann_conjecture.ferreira_large_x",
+      "status": "open",
+      "summary": "Formal Conjectures restored the open classification on December 3 after a gap was found in Proposition 2.18 of Ferreira's preprint at λ = 1/2.",
+      "date": "2026-12-03",
+      "sources": [
+        "https://github.com/google-deepmind/formal-conjectures/pull/9002",
+        "https://github.com/google-deepmind/formal-conjectures/issues/8902"
+      ],
+      "reopen": {
+        "statement": "For all sufficiently large x, each of the open intervals (x(x − 1), x²) and (x², x(x + 1)) contains a prime.",
+        "difficulty": 59
+      }
+    },
+    {
       "id": "ERH.extended_riemann_hypothesis",
       "status": "open",
       "title": "Extended Riemann Hypothesis (Dedekind zeta functions)",

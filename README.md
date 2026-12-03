@@ -51,6 +51,9 @@ re-check anything yourself: [VERIFY.md](VERIFY.md#5-physics-problems-and-contrib
 from the open list, e.g. the Riemann hypothesis, certified in Lean on 21 Nov 2026) and problems whose solution is
 only **claimed** (kept, flagged, ranked lower, not handed out by default, e.g. OpenAI's Navier–Stokes claim). Every
 entry carries its sources; the public page is `/status`. Review it whenever a lab announces results.
+An `open` entry can carry a `reopen` correction with the current statement text and difficulty when the
+source has corrected a solved tag since the pinned catalogue snapshot. The catalogue and checker use it
+while the snapshot still tags the declaration as `research solved`.
 
 ## Sponsors and money
 

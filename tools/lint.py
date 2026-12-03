@@ -32,6 +32,14 @@ out: dict[str, object] = {"file": rel}
 
 cat = json.load(open(catalog_path, encoding="utf-8"))
 PROBLEMS = {p["id"]: p for p in cat["problems"]}
+_data_dir = Path(os.path.abspath(catalog_path)).parent
+_overrides_path = _data_dir / "status_overrides.json"
+if _overrides_path.exists():
+    with _overrides_path.open(encoding="utf-8") as _overrides:
+        for _override in json.load(_overrides)["entries"]:
+            _p = PROBLEMS.get(_override["id"])
+            if _override["status"] == "open" and _override.get("reopen") and _p and _p.get("category") == "research solved":
+                _p["kind"] = "open"
 # formal-conjectures can lag behind erdosproblems.com: a main statement (not a variant) still tagged "research open"
 # whose Erdős problem is proved, disproved or solved is a known result. Same rule in scripts/build_data.mjs.
 for _p in PROBLEMS.values():
@@ -41,7 +49,6 @@ _extra_path = os.path.join(os.path.dirname(os.path.abspath(catalog_path)), "extr
 EXTRA = {p["id"] for p in json.load(open(_extra_path, encoding="utf-8"))["problems"]} if os.path.exists(_extra_path) else set()
 # The long tail waits for statements too: OEIS / MathOverflow / Math.SE / curated (extra2.json) and the MathOverflow
 # dump (extra3.json.gz). Only their ids matter here.
-_data_dir = Path(os.path.abspath(catalog_path)).parent
 _extra2 = _data_dir / "extra2.json"
 _extra3 = _data_dir / "extra3.json.gz"
 

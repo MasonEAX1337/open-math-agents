@@ -8,6 +8,7 @@
 //   public/map-data.json    the map's static layer, served as a static file (no Worker request)
 // Run after scripts/build_statements.mjs. Usage: node scripts/build_data.mjs
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import zlib from "node:zlib";
 
@@ -18,6 +19,7 @@ const extra = D("extra.json");
 const e2 = D("extra2.json");
 const statements = D("statements.json");
 const overrides = D("status_overrides.json").entries;
+const reopen = new Map(overrides.filter((o) => o.status === "open" && o.reopen).map((o) => [o.id, o.reopen]));
 const e3 = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, "data", "extra3.json.gz"))).toString("utf8"));
 
 const lg = (x) => Math.log10(1 + x);
@@ -64,7 +66,14 @@ const formalized = (p) => {
 };
 
 const core = [
-  ...catalog.problems.map((p) => ({ ...settledUpstream(textbookIsKnown(p)), fame: fameOf(textbookIsKnown(p)) })),
+  ...catalog.problems.map((p) => {
+    const correction = reopen.get(p.id);
+    if (correction && p.category === "research solved") {
+      p = { ...p, statement: correction.statement, difficulty: correction.difficulty, kind: "open", category: "research open" };
+    }
+    const problem = textbookIsKnown(p);
+    return { ...settledUpstream(problem), fame: fameOf(problem) };
+  }),
   ...extra.problems.map((p) => formalized({ ...p, fame: fameOf(p) })),
   ...e2.rows.map(([id, title, si, fields, statement, ref, authors, fame, difficulty, tags, area, posts]) => formalized({
     id, title, source: e2.sources[si], kind: "unformalized", category: "unformalized", fields, tags, statement, ref, authors, fame, difficulty,
@@ -251,7 +260,9 @@ for (const p of core) {
 }
 const files = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(ROOT, "data", "fc_files.json.gz"))).toString("utf8"));
 for (const [p, content] of Object.entries(files)) parts(content).forEach((s, i) => out.push(`INSERT INTO upstream_file VALUES (${q(p)}, ${i}, ${q(s)});`));
-const version = `${catalog.meta.upstreamCommit.slice(0, 12)}-${core.length}-${Object.keys(statements).length}`;
+// These corrections can change D1 rows without changing the Lean pin or the number of problems.
+const revision = reopen.size ? `-${createHash("sha256").update(JSON.stringify([...reopen])).digest("hex").slice(0, 12)}` : "";
+const version = `${catalog.meta.upstreamCommit.slice(0, 12)}-${core.length}-${Object.keys(statements).length}${revision}`;
 out.push(`INSERT OR REPLACE INTO meta VALUES ('version', ${q(version)});`);
 fs.writeFileSync(path.join(ROOT, "data", "gen", "catalog.sql"), out.join("\n") + "\n");
 fs.writeFileSync(path.join(ROOT, "data", "gen", "version.txt"), version + "\n");
