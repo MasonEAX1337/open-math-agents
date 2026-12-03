@@ -176,6 +176,60 @@ class PendingIndexTest(unittest.TestCase):
         self.assertEqual(published[3], "proof: renamed")
         self.assertEqual(published[7], "A new submission")
 
+    def test_failed_file_group_does_not_stop_other_lookups(self):
+        pulls = [dict(pr(n), id=str(n), baseRefName="main", title="A new submission") for n in range(1, 74)]
+        index.refresh(self.db, Pages((True, None, page(pulls)), (False, None, page([]))), NOW)
+        api = Mock(remaining=1000)
+
+        def files(nodes):
+            if "1" in nodes:
+                raise index.Deferred("file group failed")
+            return [
+                dict(pulls[int(node) - 1], changedFiles=1,
+                     files={"nodes": [None if node == "73" else {
+                         "path": f"proofs/p-{node}.lean", "changeType": "ADDED"}]})
+                for node in nodes
+            ]
+
+        api.files.side_effect = files
+        with contextlib.redirect_stderr(io.StringIO()):
+            index.refresh_file_titles(self.db, api)
+        published = {row["number"]: row["title"] for row in self.rows()}
+        self.assertEqual(published[1], "A new submission")
+        self.assertEqual(published[73], "A new submission")
+        self.assertEqual(published[72], "p-72")
+        self.assertEqual(published[36], "p-36")
+
+        api.files.reset_mock()
+        with contextlib.redirect_stderr(io.StringIO()):
+            index.refresh_file_titles(self.db, api)
+        self.assertEqual(len(api.files.call_args_list), 8)
+        self.assertTrue(all(len(call.args[0]) == 1 for call in api.files.call_args_list))
+        published = {row["number"]: row["title"] for row in self.rows()}
+        self.assertEqual(published[1], "A new submission")
+        self.assertEqual(published[2], "p-2")
+
+    def test_file_lookup_progress_survives_budget_pause(self):
+        pulls = [dict(pr(n), id=str(n), baseRefName="main", title="A new submission") for n in range(1, 74)]
+        index.refresh(self.db, Pages((True, None, page(pulls)), (False, None, page([]))), NOW)
+        api = Mock(remaining=1000)
+
+        def pause(nodes):
+            api.remaining = 150
+            raise index.Deferred("file lookup budget exhausted")
+
+        api.files.side_effect = pause
+        with contextlib.redirect_stderr(io.StringIO()):
+            index.refresh_file_titles(self.db, api)
+        api.files.assert_called_once_with([str(n) for n in range(1, 36)])
+        self.db.close()
+        self.db = index.open_index(self.db_path, "example/test")
+        api.remaining = 1000
+        api.files.reset_mock()
+        with contextlib.redirect_stderr(io.StringIO()):
+            index.refresh_file_titles(self.db, api)
+        api.files.assert_called_once_with([str(n) for n in range(36, 71)])
+
     def test_review_label_reads_the_issue_not_the_pull_request(self):
         # pulls/<n> would make GitHub compute the pull request's mergeability (a test merge): the issue's labels instead
         api = index.GitHub("example/test", Path(self.temp.name))

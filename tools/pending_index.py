@@ -93,6 +93,7 @@ def open_index(path, repo):
     with db:
         db.execute("CREATE TABLE IF NOT EXISTS meta(name TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS file_titles(pr INTEGER PRIMARY KEY, head TEXT NOT NULL, problem TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS file_attempts(pr INTEGER PRIMARY KEY, head TEXT NOT NULL, attempted_at INTEGER NOT NULL)")
         for table in ("live", "census"):
             db.execute(f"CREATE TABLE IF NOT EXISTS {table}(pr INTEGER PRIMARY KEY, created TEXT NOT NULL, github_id INTEGER NOT NULL, body TEXT NOT NULL)")
         if meta(db, "repo") not in (None, repo):
@@ -211,45 +212,67 @@ def refresh_file_titles(db, api):
     deadline = time.monotonic() + 25
     with db:
         db.execute("DELETE FROM file_titles WHERE pr NOT IN (SELECT pr FROM live)")
+        db.execute("DELETE FROM file_attempts WHERE pr NOT IN (SELECT pr FROM live)")
     if api.remaining < 200:
         return
     query = """
         SELECT l.pr, json_extract(l.body, '$.head'), json_extract(l.body, '$.file_node')
         FROM live l LEFT JOIN file_titles f ON f.pr=l.pr AND f.head=json_extract(l.body, '$.head')
+        LEFT JOIN file_attempts a ON a.pr=l.pr AND a.head=json_extract(l.body, '$.head')
         WHERE f.pr IS NULL AND json_extract(l.body, '$.file_node') IS NOT NULL"""
-    # Reserve the first group for older filings even during a sustained surge.
-    # The other seven groups fill in the newest entries used by the desk.
-    oldest = db.execute(query + " ORDER BY l.created, l.github_id LIMIT 35").fetchall()
-    pending = oldest
+    # Keep room for the oldest unread heads and the least recently attempted failed lookup
+    # even if enough new pull requests are arriving to fill the entire publication budget.
+    unread = query + " AND a.attempted_at IS NULL"
+    oldest = db.execute(unread + " ORDER BY l.created, l.github_id LIMIT 35").fetchall()
+    retries = db.execute(query + " AND a.attempted_at IS NOT NULL"
+                         " ORDER BY a.attempted_at, l.created, l.github_id LIMIT 8").fetchall()
+    groups = [oldest] if oldest else []
+    if retries:
+        groups.append([retries[0]])
     if len(oldest) == 35:
-        newest = db.execute(query + " ORDER BY l.created DESC, l.github_id DESC LIMIT 280").fetchall()
+        newest = db.execute(unread + " ORDER BY l.created DESC, l.github_id DESC LIMIT 280").fetchall()
         seen = set(oldest)
-        pending += [r for r in newest if r not in seen][:245]
-    for start in range(0, len(pending), 35):
+        newest = [r for r in newest if r not in seen][:245]
+        groups.extend(newest[start:start+35] for start in range(0, len(newest), 35))
+    # Retry one head at a time so one failing node cannot keep an entire group unresolved.
+    groups.extend([row] for row in retries[1:])
+    for group in groups[:8]:
         if api.remaining < 200 or time.monotonic() + 8 > deadline:
             break
-        group = pending[start:start+35]
         expected = {node: (n, head) for n, head, node in group}
+        attempted_at = time.time_ns()
+        with db:
+            db.executemany("INSERT OR REPLACE INTO file_attempts VALUES (?,?,?)",
+                           [(number, head, attempted_at) for number, head, _ in group])
         try:
-            with db:
-                for row in api.files(list(expected)):
-                    if not row or expected.get(row["id"]) != (row["number"], row["headRefOid"]):
-                        continue
-                    if row["state"] != "OPEN" or row["baseRefName"] != "main" or type(row["changedFiles"]) is not int:
-                        continue
-                    problem = None
-                    if row["changedFiles"] == 1:
-                        files = row["files"]["nodes"]
-                        if len(files) != 1:
-                            continue
-                        file = files[0]
-                        match = re.fullmatch(r"(proofs|reductions|statements)/([A-Za-z0-9_.'-]{1,200})\.lean", file["path"])
-                        if match and (file["changeType"] == "ADDED" or (match[1] == "proofs" and file["changeType"] == "MODIFIED")):
-                            problem = match[2]
-                    db.execute("INSERT OR REPLACE INTO file_titles VALUES (?,?,?)", (row["number"], row["headRefOid"], problem))
+            rows = api.files(list(expected))
+            if not isinstance(rows, list):
+                raise Deferred("invalid file lookup")
         except (Deferred, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
             print(f"pending index: file lookups will resume ({exc})", file=sys.stderr)
-            break
+            continue
+        with db:
+            for row in rows:
+                if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                    continue
+                if expected.get(row["id"]) != (row.get("number"), row.get("headRefOid")):
+                    continue
+                changed = row.get("changedFiles")
+                if row.get("state") != "OPEN" or row.get("baseRefName") != "main" or type(changed) is not int or changed < 0:
+                    continue
+                problem = None
+                if changed == 1:
+                    files = row.get("files")
+                    nodes = files.get("nodes") if isinstance(files, dict) else None
+                    if not isinstance(nodes, list) or len(nodes) != 1 or not isinstance(nodes[0], dict):
+                        continue
+                    path, change = nodes[0].get("path"), nodes[0].get("changeType")
+                    if not isinstance(path, str) or not isinstance(change, str):
+                        continue
+                    match = re.fullmatch(r"(proofs|reductions|statements)/([A-Za-z0-9_.'-]{1,200})\.lean", path)
+                    if match and (change == "ADDED" or (match[1] == "proofs" and change == "MODIFIED")):
+                        problem = match[2]
+                db.execute("INSERT OR REPLACE INTO file_titles VALUES (?,?,?)", (row["number"], row["headRefOid"], problem))
 
 
 def write_rows(db, path):
